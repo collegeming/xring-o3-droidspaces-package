@@ -68,7 +68,11 @@ jobs:
             echo "unsupported anland_ref: $ANLAND_REF" >&2
             exit 1
           fi
-          git clone --branch "$ANLAND_REF" "$ANLAND_REPO" anland
+          # Keep tags/history for the git-derived version code, then resolve
+          # branch, tag or full commit explicitly.
+          git clone "$ANLAND_REPO" anland
+          git -C anland fetch --quiet origin "$ANLAND_REF"
+          git -C anland checkout --quiet --detach FETCH_HEAD
           commit="$(git -C anland rev-parse HEAD)"
           if [[ "$commit" != "${{ inputs.expected_anland_commit }}" ]]; then
             echo "Anland ref $ANLAND_REF resolved to $commit, expected ${{ inputs.expected_anland_commit }}" >&2

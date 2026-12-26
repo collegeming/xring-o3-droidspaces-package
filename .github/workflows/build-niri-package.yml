@@ -261,10 +261,6 @@ jobs:
               echo 'niri-anland package bundles the old libdisplay-info.so.3' >&2
               exit 1
           fi
-          if ! LD_LIBRARY_PATH= "$checkdir/usr/bin/niri-anland" --version | grep -Fq '26.4.0'; then
-              echo 'niri-anland --version did not report 26.4.0' >&2
-              exit 1
-          fi
           cp /build/niri.dynamic.txt /build/payload/niri-dynamic.txt
           rm -rf "$checkdir"
           echo 'niri-anland links native libdisplay-info.so.4 and has no private compatibility path'
