@@ -90,10 +90,11 @@ jobs:
             patches/anland/0001-consumer-stride-zero-fallback.patch \
             patches/anland/0002-consumer-gold-identity-15d9.patch \
             patches/anland/0003-consumer-root-probe-local-fallback.patch; do
-            test -f "$patch"
-            git -C anland apply --check "$patch"
-            git -C anland apply --whitespace=nowarn "$patch"
-            git -C anland apply --check --reverse "$patch"
+            patch_file="$GITHUB_WORKSPACE/$patch"
+            test -f "$patch_file"
+            git -C anland apply --check "$patch_file"
+            git -C anland apply --whitespace=nowarn "$patch_file"
+            git -C anland apply --check --reverse "$patch_file"
           done
           # The upstream versionName/versionCode derive from git. Commit the
           # reviewed patch series in the disposable CI checkout so the APK is
