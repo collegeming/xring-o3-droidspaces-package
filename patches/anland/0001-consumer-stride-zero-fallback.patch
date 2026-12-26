@@ -1,0 +1,28 @@
+diff --git a/consumers/anland_v5/android_consumer/app/src/main/jni/native_consumer.c b/consumers/anland_v5/android_consumer/app/src/main/jni/native_consumer.c
+index 6478e4d..6605664 100644
+--- a/consumers/anland_v5/android_consumer/app/src/main/jni/native_consumer.c
++++ b/consumers/anland_v5/android_consumer/app/src/main/jni/native_consumer.c
+@@ -436,7 +436,7 @@ static int collect_dmabufs(struct consumer_state *s)
+             submit_surface_buffer(s, anb, fence, false);
+             continue;
+         }
+-        if ((uint32_t)anb->format != s->pixel_format || anb->stride <= 0) {
++        if ((uint32_t)anb->format != s->pixel_format || anb->stride < 0) {
+             LOGE("buffer format/stride mismatch: requested=%u actual=%d stride=%d",
+                  s->pixel_format, anb->format, anb->stride);
+             submit_surface_buffer(s, anb, fence, false);
+@@ -449,8 +449,13 @@ static int collect_dmabufs(struct consumer_state *s)
+ 
+         // Read the handle and geometry while the dequeued buffer is still held.
+         int dmabuf = seen ? -1 : fcntl(anb->handle->data[0], F_DUPFD_CLOEXEC, 0);
++        /* Some devices/ROMs report an unset stride for Surface buffers. The
++         * producer derives its EGL pitch from this value, so a zero stride
++         * makes dmabuf import fail (EGL_BAD_ACCESS: invalid pitch). Fall back
++         * to the buffer width in pixels (RGBA8888, 4 bytes per pixel). */
++        const int stride = anb->stride > 0 ? anb->stride : anb->width;
+         struct buf_info info = {
+-            .stride = anb->stride * 4, .width = anb->width, .height = anb->height,
++            .stride = stride * 4, .width = anb->width, .height = anb->height,
+             .format = (uint32_t)anb->format,
+         };
+         if (submit_surface_buffer(s, anb, fence, true) != 0) {

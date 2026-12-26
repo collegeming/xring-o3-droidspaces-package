@@ -1,0 +1,61 @@
+diff --git a/consumers/anland_v5/android_consumer/app/src/main/java/com/anland/consumer/GoldKeyboard.java b/consumers/anland_v5/android_consumer/app/src/main/java/com/anland/consumer/GoldKeyboard.java
+index e691889..7445d14 100644
+--- a/consumers/anland_v5/android_consumer/app/src/main/java/com/anland/consumer/GoldKeyboard.java
++++ b/consumers/anland_v5/android_consumer/app/src/main/java/com/anland/consumer/GoldKeyboard.java
+@@ -10,13 +10,23 @@ final class GoldKeyboard {
+     static final String GOLD_NAME_PREFIX = "Gold Keyboardremaps";
+     static final int GOLD_VENDOR = 0xffff;
+     static final int GOLD_PRODUCT = 0xffff;
++    // This device's Gold module presents its virtual keyboard as a native
++    // Xiaomi one (15d9:00a3) so MIUI enables its native shortcut handling.
++    // That is still Gold's output; accept the identity alongside upstream's.
++    static final int GOLD_VENDOR_XIAOMI = 0x15d9;
++    static final int GOLD_PRODUCT_XIAOMI = 0x00a3;
+ 
+     private GoldKeyboard() {}
+ 
++    static boolean isGoldIdentity(int vendorId, int productId) {
++        return (vendorId == GOLD_VENDOR && productId == GOLD_PRODUCT)
++                || (vendorId == GOLD_VENDOR_XIAOMI && productId == GOLD_PRODUCT_XIAOMI);
++    }
++
+     static boolean matchesGoldKeyboard(boolean present, String name, int vendorId,
+                                        int productId, int sources) {
+         return present && name != null && name.startsWith(GOLD_NAME_PREFIX)
+-                && vendorId == GOLD_VENDOR && productId == GOLD_PRODUCT
++                && isGoldIdentity(vendorId, productId)
+                 && (sources & InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD;
+     }
+ 
+diff --git a/consumers/anland_v5/android_consumer/app/src/main/jni/input_grab.c b/consumers/anland_v5/android_consumer/app/src/main/jni/input_grab.c
+index a155504..ac659b8 100644
+--- a/consumers/anland_v5/android_consumer/app/src/main/jni/input_grab.c
++++ b/consumers/anland_v5/android_consumer/app/src/main/jni/input_grab.c
+@@ -89,6 +89,18 @@
+ #define GOLD_NAME_PREFIX "Gold Keyboardremaps"
+ #define GOLD_VENDOR 0xffff
+ #define GOLD_PRODUCT 0xffff
++/* This device's Gold module presents its virtual keyboard as a native Xiaomi
++ * one (15d9:00a3) so MIUI enables its native shortcut handling. That is still
++ * Gold's output; accept the identity alongside upstream's. */
++#define GOLD_VENDOR_XIAOMI 0x15d9
++#define GOLD_PRODUCT_XIAOMI 0x00a3
++
++/* id.vendor/id.product are unsigned 16-bit, hence the uint16_t parameters. */
++static int is_gold_identity(uint16_t vendor, uint16_t product) {
++    return (vendor == GOLD_VENDOR && product == GOLD_PRODUCT) ||
++           (vendor == GOLD_VENDOR_XIAOMI && product == GOLD_PRODUCT_XIAOMI);
++}
++
+ enum input_source { SOURCE_PHYSICAL, SOURCE_GOLD, SOURCE_COMBINED };
+ static enum input_source g_source = SOURCE_PHYSICAL;
+ static int selected_physical_node(const char *path);
+@@ -1129,7 +1141,7 @@ static int inspect_device(const char *path, struct dev_entry *out, int do_grab)
+         out->vendor = id.vendor;
+         out->product = id.product;
+     }
+-    out->gold = have_id && id.vendor == GOLD_VENDOR && id.product == GOLD_PRODUCT &&
++    out->gold = have_id && is_gold_identity(id.vendor, id.product) &&
+             strncmp(out->name, GOLD_NAME_PREFIX, sizeof(GOLD_NAME_PREFIX) - 1) == 0;
+     if (out->gold && g_source == SOURCE_PHYSICAL) {
+         close(fd);

@@ -12,6 +12,11 @@ on:
         required: true
         type: string
         default: legacy
+      expected_anland_commit:
+        description: 'Expected upstream commit before applying the kit consumer patches'
+        required: true
+        type: string
+        default: 436a264f0e5d44ecf1ab4d206f859b404bdaa595
       publish:
         description: 'publish the APK to the anland-consumer-mali release'
         required: true
@@ -54,6 +59,10 @@ jobs:
           ANLAND_REF: ${{ inputs.anland_ref }}
         run: |
           set -euo pipefail
+          if [[ ! "${{ inputs.expected_anland_commit }}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "expected_anland_commit must be a full 40-character commit SHA" >&2
+            exit 1
+          fi
           if [[ ! "$ANLAND_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._+~/-]*$ ]] || \
              [[ "$ANLAND_REF" == *..* ]] || [[ "$ANLAND_REF" == *'@{'* ]]; then
             echo "unsupported anland_ref: $ANLAND_REF" >&2
@@ -61,10 +70,36 @@ jobs:
           fi
           git clone --branch "$ANLAND_REF" "$ANLAND_REPO" anland
           commit="$(git -C anland rev-parse HEAD)"
+          if [[ "$commit" != "${{ inputs.expected_anland_commit }}" ]]; then
+            echo "Anland ref $ANLAND_REF resolved to $commit, expected ${{ inputs.expected_anland_commit }}" >&2
+            exit 1
+          fi
           echo "ANLAND_COMMIT=$commit" >> "$GITHUB_ENV"
           echo "ANLAND_SHORT=${commit:0:8}" >> "$GITHUB_ENV"
           echo "ANLAND_REF=$ANLAND_REF" >> "$GITHUB_ENV"
           echo "source=$ANLAND_REPO ref=$ANLAND_REF commit=$commit"
+
+      - name: Apply XRING-O3 consumer patches
+        run: |
+          set -euo pipefail
+          for patch in \
+            patches/anland/0001-consumer-stride-zero-fallback.patch \
+            patches/anland/0002-consumer-gold-identity-15d9.patch \
+            patches/anland/0003-consumer-root-probe-local-fallback.patch; do
+            test -f "$patch"
+            git -C anland apply --check "$patch"
+            git -C anland apply --whitespace=nowarn "$patch"
+            git -C anland apply --check --reverse "$patch"
+          done
+          # The upstream versionName/versionCode derive from git. Commit the
+          # reviewed patch series in the disposable CI checkout so the APK is
+          # identifiable as patched instead of carrying the -dirty suffix.
+          git -C anland add -u
+          git -C anland -c user.name='xring-o3-package CI' \
+            -c user.email='ci@users.noreply.github.com' \
+            commit -m "xring-o3-package: apply Mali/Anland consumer patches"
+          echo "ANLAND_PATCHED_COMMIT=$(git -C anland rev-parse HEAD)" >> "$GITHUB_ENV"
+          git -C anland show --stat --oneline HEAD
 
       - name: Generate debug keystore
         run: |
@@ -90,6 +125,21 @@ jobs:
           cd "$GITHUB_WORKSPACE/dist"
           sha256sum anland-consumer-mali.apk > anland-consumer-mali.apk.sha256
 
+      - name: Build matching display daemon module
+        run: |
+          set -euo pipefail
+          cmake -S anland -B anland/build_daemon_android \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-30 \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build anland/build_daemon_android --target display_daemon -j"$(nproc)"
+          cp anland/build_daemon_android/display_daemon anland/magisk_module/display_daemon
+          chmod 755 anland/magisk_module/display_daemon
+          (cd anland/magisk_module && zip -qr ../../dist/anland-daemon.zip .)
+          cd dist
+          sha256sum anland-daemon.zip > anland-daemon.zip.sha256
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -97,6 +147,8 @@ jobs:
           path: |
             dist/anland-consumer-mali.apk
             dist/anland-consumer-mali.apk.sha256
+            dist/anland-daemon.zip
+            dist/anland-daemon.zip.sha256
           if-no-files-found: error
 
       - name: Publish release
@@ -108,15 +160,19 @@ jobs:
           cat > /tmp/notes.md <<EOF
           由 \`build-anland-consumer.yml\` 从上游 ${ANLAND_REPO} 的 ${ANLAND_REF} 构建。
 
-          - 源码 commit: ${ANLAND_COMMIT}
-          - 构建方式: assemblePlainRelease（arm64-v8a），debug keystore 签名
-          - 本产物不含任何 fork 补丁；桌面端 niri 与宿主脚本见本仓库其它 release
+           - 上游源码 commit: ${ANLAND_COMMIT}
+           - 带补丁的构建 commit: ${ANLAND_PATCHED_COMMIT}
+           - 本地补丁: consumer stride=0 回退、Gold 15d9:00a3 身份、root 探测本地回退
+           - 同源 display daemon: anland-daemon.zip（magisk_module，arm64-v8a/android-30/Release）
+           - 构建方式: assemblePlainRelease（arm64-v8a），CI 临时 debug keystore 签名
+           - 与旧 5.19 签名不同，首次安装需先卸载旧包或另设测试包名；设置需重配
+           - 配套 niri producer 与 display daemon 必须取同一上游基线，并含相应补丁
           EOF
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release edit "$RELEASE_TAG" --title "Anland consumer APK (Mali, upstream)" --notes-file /tmp/notes.md
-            gh release upload "$RELEASE_TAG" dist/anland-consumer-mali.apk dist/anland-consumer-mali.apk.sha256 --clobber
+            gh release upload "$RELEASE_TAG" dist/anland-consumer-mali.apk dist/anland-consumer-mali.apk.sha256 dist/anland-daemon.zip dist/anland-daemon.zip.sha256 --clobber
           else
-            gh release create "$RELEASE_TAG" dist/anland-consumer-mali.apk dist/anland-consumer-mali.apk.sha256 \
+            gh release create "$RELEASE_TAG" dist/anland-consumer-mali.apk dist/anland-consumer-mali.apk.sha256 dist/anland-daemon.zip dist/anland-daemon.zip.sha256 \
               --title "Anland consumer APK (Mali, upstream)" \
               --notes-file /tmp/notes.md
           fi

@@ -10,6 +10,11 @@ on:
         required: true
         type: string
         default: legacy
+      expected_anland_commit:
+        description: Expected resolved commit; the build fails if the selected ref moved
+        required: true
+        type: string
+        default: 436a264f0e5d44ecf1ab4d206f859b404bdaa595
       publish:
         description: Publish the packages and manifest to the anland-niri-packages release
         required: true
@@ -53,6 +58,7 @@ jobs:
       - name: Validate workflow inputs
         env:
           INPUT_ANLAND_REF: ${{ inputs.anland_ref }}
+          INPUT_EXPECTED_ANLAND_COMMIT: ${{ inputs.expected_anland_commit }}
           INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
@@ -65,16 +71,21 @@ jobs:
               echo "unsupported anland_ref: $INPUT_ANLAND_REF" >&2
               exit 1
           fi
+          if [[ ! "$INPUT_EXPECTED_ANLAND_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "expected_anland_commit must be a full 40-character commit SHA" >&2
+              exit 1
+          fi
           revision="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           if [[ ! "$revision" =~ ^[A-Za-z0-9._-]+$ ]]; then
               echo "invalid revision: $revision" >&2
               exit 1
           fi
-          echo "anland_ref=$INPUT_ANLAND_REF release_tag=$INPUT_RELEASE_TAG revision=$revision"
+          echo "anland_ref=$INPUT_ANLAND_REF expected_commit=$INPUT_EXPECTED_ANLAND_COMMIT release_tag=$INPUT_RELEASE_TAG revision=$revision"
 
       - name: Build packages in Arch ARM64 container
         env:
           ANLAND_REF: ${{ inputs.anland_ref }}
+          EXPECTED_ANLAND_COMMIT: ${{ inputs.expected_anland_commit }}
           JOBS: 4
         run: |
           set -euo pipefail
@@ -86,7 +97,7 @@ jobs:
           fi
 
           docker run --rm -i --platform linux/arm64 \
-            -e ANLAND_REPO -e ANLAND_REF -e JOBS \
+            -e ANLAND_REPO -e ANLAND_REF -e EXPECTED_ANLAND_COMMIT -e JOBS \
             -v "$output_dir:/build" \
             -v "$GITHUB_WORKSPACE/patches:/kit-patches:ro" \
             ogarcia/archlinux:latest bash -s <<'ANLAND_BUILD'
@@ -94,6 +105,7 @@ jobs:
           [[ "$(uname -m)" == aarch64 ]] || { echo 'Native aarch64 container required' >&2; exit 1; }
           : "${ANLAND_REPO:?ANLAND_REPO is required}"
           : "${ANLAND_REF:?ANLAND_REF is required}"
+          : "${EXPECTED_ANLAND_COMMIT:?EXPECTED_ANLAND_COMMIT is required}"
 
           echo '::group::Install build dependencies'
           pacman -Syu --noconfirm
@@ -119,9 +131,16 @@ jobs:
               git -C /tmp/anland checkout --quiet --detach "$ANLAND_REF"
           fi
           source_commit="$(git -C /tmp/anland rev-parse HEAD)"
+          if [[ "$source_commit" != "$EXPECTED_ANLAND_COMMIT" ]]; then
+              echo "Anland ref $ANLAND_REF resolved to $source_commit, expected $EXPECTED_ANLAND_COMMIT" >&2
+              echo "Re-check and refresh the kit patches before building a moved upstream." >&2
+              exit 1
+          fi
           for patch in \
-              /kit-patches/anland/0001-touch-seat.patch \
-              /kit-patches/anland/0002-pointer-axis-v120.patch \
+              /kit-patches/anland/0001-consumer-stride-zero-fallback.patch \
+              /kit-patches/anland/0002-consumer-gold-identity-15d9.patch \
+              /kit-patches/anland/0003-consumer-root-probe-local-fallback.patch \
+              /kit-patches/anland/0004-niri-pointer-axis-v120-zero.patch \
               /kit-patches/smithay/0001-afbc-linear-size-check.patch; do
               test -f "$patch" || { echo "missing kit patch: $patch" >&2; exit 1; }
               git -C /tmp/anland apply --check "$patch"
@@ -132,7 +151,7 @@ jobs:
           done
           git -C /tmp/anland diff --stat
           printf '%s\n' "$source_commit" > /build/source-commit
-          echo "Anland $ANLAND_REF resolved to $source_commit; both kit patches applied"
+          echo "Anland $ANLAND_REF resolved to the expected $source_commit; all kit patches applied"
           echo '::endgroup::'
 
           echo '::group::Build niri-anland and patched xorg-xwayland'
@@ -147,6 +166,13 @@ jobs:
               echo "the selected Anland commit lacks the Xwayland PKGBUILD" >&2
               exit 1
           }
+          # Keep the upstream niri integration patch intact and append only the
+          # libdisplay-info 0.4 dependency fix. build.sh supports an external
+          # NIRI_PATCH path, so no Anland source file is edited for this.
+          cat "$recipe_dir/niri.patch" /kit-patches/niri/0001-libdisplay-info-0.4.patch > /build/niri.patch
+          chown anland:anland /build/niri.patch
+          grep -q '^+\[patch.crates-io\]$' /build/niri.patch
+          grep -q 'PolyMeilex/libdisplay-info-rs' /build/niri.patch
 
           export RECIPE_DIR="$recipe_dir" WORKDIR=/build/work ARTIFACTS=/build/packages ARTIFACTS_DIR=/build/packages
           export ANLAND_WITH_DEPS=1 ANLAND_INSTALL=0 INSTALL=0 BUILD_XWAYLAND=1 ANLAND_STAGE=build
@@ -154,6 +180,7 @@ jobs:
           export LANG=C.UTF-8 LC_ALL=C.UTF-8 GIT_TERMINAL_PROMPT=0
           su -m -s /bin/bash anland -c '
               export HOME=/home/anland
+              export NIRI_PATCH=/build/niri.patch
               cd "$RECIPE_DIR"
               bash ./build.sh --noconfirm
           '
@@ -200,6 +227,7 @@ jobs:
               if [[ "$name" == niri-anland ]]; then
                   niri_version="${version#*:}"
                   niri_version="${niri_version%-*}"
+                  niri_package="$package"
               fi
           done
           for required in niri-anland xorg-xwayland; do
@@ -212,6 +240,35 @@ jobs:
               echo "invalid niri-anland version: $niri_version" >&2
               exit 1
           fi
+          if [[ "$niri_version" != 26.4.0* ]]; then
+              echo "unexpected niri-anland version: $niri_version (recipe and dependency patch must be rechecked)" >&2
+              exit 1
+          fi
+          echo '::group::Validate native libdisplay-info ABI'
+          checkdir="$(mktemp -d)"
+          bsdtar -xf "$niri_package" -C "$checkdir" usr/bin/niri-anland
+          readelf -d "$checkdir/usr/bin/niri-anland" > /build/niri.dynamic.txt
+          grep -F 'NEEDED' /build/niri.dynamic.txt | grep -F 'libdisplay-info.so.4'
+          if grep -F 'NEEDED' /build/niri.dynamic.txt | grep -Fq 'libdisplay-info.so.3'; then
+              echo 'niri-anland still links libdisplay-info.so.3' >&2
+              exit 1
+          fi
+          if grep -F 'RUNPATH' /build/niri.dynamic.txt | grep -Fq '/opt/niri-compat'; then
+              echo 'niri-anland contains the private compatibility RUNPATH' >&2
+              exit 1
+          fi
+          if bsdtar -tf "$niri_package" | grep -Eq '(^|/)libdisplay-info\.so\.3'; then
+              echo 'niri-anland package bundles the old libdisplay-info.so.3' >&2
+              exit 1
+          fi
+          if ! LD_LIBRARY_PATH= "$checkdir/usr/bin/niri-anland" --version | grep -Fq '26.4.0'; then
+              echo 'niri-anland --version did not report 26.4.0' >&2
+              exit 1
+          fi
+          cp /build/niri.dynamic.txt /build/payload/niri-dynamic.txt
+          rm -rf "$checkdir"
+          echo 'niri-anland links native libdisplay-info.so.4 and has no private compatibility path'
+          echo '::endgroup::'
           cp -v "${package_by_name[niri-anland]}" "${package_by_name[xorg-xwayland]}" /build/payload/
           printf '%s\n' "$niri_version" > /build/version
           chmod -R a+rX /build/payload

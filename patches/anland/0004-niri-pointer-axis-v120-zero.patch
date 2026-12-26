@@ -1,6 +1,8 @@
+diff --git a/producers/niri/anland_backend/input.rs b/producers/niri/anland_backend/input.rs
+index dad707c..296bb6c 100644
 --- a/producers/niri/anland_backend/input.rs
 +++ b/producers/niri/anland_backend/input.rs
-@@ -287,7 +287,13 @@
+@@ -369,7 +369,13 @@ impl PointerAxisEvent<AnlandInputBackend> for AnlandPointerAxisEvent {
  
      fn amount_v120(&self, axis: Axis) -> Option<f64> {
          match (self.axis, axis) {

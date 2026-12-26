@@ -85,7 +85,7 @@ flowchart LR
 - 默认 socket 链接：`$XDG_RUNTIME_DIR/vkbridge.sock` 指向容器的 `mali.sock`，浏览器沙箱清理环境后仍能找到 bridge。
 - 内存预算：默认 `total_mb=4096`、`pid_mb=2048`、`floor_mb=2048`、`map_limit=60000`，由 `mbctl` 读取和调整；`mb-tray` 在 Arch/Noctalia 镜像中已废弃，Fedora KDE 仍保留。
 - wl-gone shim：在 `wl_surface` 销毁前通知 ICD 标记 surface，避免 Kopper 的延迟销毁把 present 发到合成器已经遗忘的对象上。shim 在构造函数里把自己从 `LD_PRELOAD` 中剥离，只作用于承载它的进程（Noctalia），不传给子进程。
-- Anland/Smithay 补丁：Touch seat 让 niri 注册触摸设备；AFBC 线性尺寸校验避免缓冲尺寸误判。
+- Anland/Smithay 补丁：触摸 seat 生命周期已由上游 PR #149 提供，不再叠加旧补丁；保留 AFBC 线性尺寸校验与指针 `axis_value120(0)` 过滤。niri v26.04 额外应用 `patches/niri/0001-libdisplay-info-0.4.patch`，在 Arch `libdisplay-info 0.4` 下原生链接 `.so.4`，不依赖私有兼容目录。
 
 **适用场景**：所有需要 GPU 的容器应用；Noctalia 的 surface 销毁；Chrome/Electron 的 DMA-BUF 窗口；没有经过桌面包装的命令行客户端。
 
@@ -182,7 +182,7 @@ flowchart LR
 **改造**：
 
 - fcitx5 + Rime（rime-ice）：默认中文，`Shift_L` 在 Rime 内切换中英文，`Shift_R` 提交文本；构建时补齐 `default.yaml`，避免 Rime 静默不加载。
-- Gold 键盘：虚拟键盘伪装 `15d9:00a3`，提供截图、音量、亮度、静音、麦克风、勿扰、小爱等映射；与 Anland 的 `direct_plus_gold_keyboard` 输入源配套使用。
+- Gold 键盘：以 pin 的 Gold Keyboard Remaps `v1.1.3` 为上游、叠加本机身份补丁；虚拟键盘伪装 `15d9:00a3`，提供截图、音量、亮度、静音、麦克风、勿扰、小爱等映射，与 Anland 的 `direct_plus_gold_keyboard` 输入源配套使用。
 
 **适用场景**：中文输入；物理键盘快捷键；截图与媒体键。
 
@@ -202,13 +202,14 @@ flowchart LR
 
 | 组件 | 构建来源 | 同步方式 |
 | --- | --- | --- |
-| niri / Smithay | `SuperTurtleDev/anland` 的 `legacy` + 本仓库 `patches/anland`、`patches/smithay` | 更新 `anland_ref` 或补丁；没有长期源码 fork |
-| Anland Android consumer APK | 上游 `SuperTurtleDev/anland` 的 `legacy`（`build-anland-consumer`） | 上游 5.23-legacy 已移除 `SecondaryActivity`；当前 Droidspaces app 的“启动”按钮仍调用它，因此生产兼容包继续使用 5.19 构建（release `anland-consumer-compat-5.19`）；上游包（`anland-consumer-mali`）用于独立或已适配新契约的集成 |
+| niri / Smithay | `SuperTurtleDev/anland` 的 `legacy` + `patches/anland`、`patches/smithay`、`patches/niri` | workflow 先校验 `expected_anland_commit`，再重放补丁；没有长期源码 fork |
+| Anland Android consumer APK | 上游 `SuperTurtleDev/anland` 的 `legacy` + `patches/anland/0001..0003`（`build-anland-consumer`） | workflow 校验 `expected_anland_commit`，把补丁提交到一次性 CI checkout 以生成可识别的版本串；配套 niri producer 与 display daemon 必须取同一上游基线。CI 签名与旧 5.19 不同，切换前备份并卸载旧包 |
+| Gold Keyboard KSU | [Goldzxcbug/Gold_Keyboardremaps](https://github.com/Goldzxcbug/Gold_Keyboardremaps) `v1.1.3` + `ksu-module/gold-keyboard/patches` | pin SHA `1d4098778f78…`，身份补丁把虚拟 VID:PID 改为本机 `15d9:00a3`；升级 pin 后先验证补丁与版本断言 |
 | Mesa | `lfdevs/mesa-for-android-container` + `patches/mesa` | 跟进上游 commit，重跑补丁脚本 |
 | MaliBridge | `ASEbrahim/MaliBridge` + `patches/malibridge` | 跟进上游 commit，重跑补丁脚本 |
 | mark-shot | `collegeming/aur-release` 的 `mark-shot-arch-bin` | AUR 包更新后重新下载 |
 
-niri/Smithay、Mesa、MaliBridge 都按“上游源码 + patch”构建，不维护长期源码 fork；Anland 的 producer 侧同样如此。Android consumer APK 有两条构建：5.19 兼容包供当前 Droidspaces app 使用，上游 5.23-legacy 包供独立启动或已适配新 activity 契约的集成使用。两处 Mali consumer 修复（stride=0 回退宽度、root probe 失败时本地 socket stat）在当前设备日志中未被触发，属于防御性改动。
+niri/Smithay、Mesa、MaliBridge 都按“上游源码 + patch”构建，不维护长期源码 fork；Anland 的 producer 与 Android consumer 侧同样如此。`legacy` HEAD `436a264f0e5d`（2026-12-24）基于 5.x 重构并有 `SecondaryActivity`，可用同一基线重建 APK、daemon 与 niri producer；这不是官方稳定 tag，而是带本仓库补丁的候选。旧 release `anland-consumer-compat-5.19` 保留作回退。
 
 **适用场景**：跟进上游安全修复；升级合成器或 MaliBridge；评估是否可以把 consumer 改动迁回 patch 构建。
 
@@ -220,10 +221,10 @@ niri/Smithay、Mesa、MaliBridge 都按“上游源码 + patch”构建，不维
 | host bundle + KSU 模块 | `build-malibridge` 的 host 资产 + KSU 打包脚本 | `xring-o3-mali-host-<date>` | host `.tar.zst`、KSU `.zip`、sha256 |
 | niri-anland + xorg-xwayland | `build-niri-package` | `anland-niri-packages` | `niri-anland-*.pkg.tar.xz`、`xorg-xwayland-*.pkg.tar.xz`、manifest |
 | Gold Keyboard KSU | `build-gold-keyboard-ksu`（`publish=true`） | `gold-keyboard-ksu-v<ver>-yingtian` | `.zip` + `.sha256` |
-| Anland consumer APK（Droidspaces 兼容） | 5.19 兼容构建，本仓库发布 | `anland-consumer-compat-5.19` | `.apk` + `.sha256` |
-| Anland consumer APK（上游） | `build-anland-consumer`（上游 `legacy`） | `anland-consumer-mali` | `.apk` + `.sha256`；不含 `SecondaryActivity`，仅独立/新集成 |
+| Anland consumer APK（历史回退） | 5.19 兼容构建，本仓库既有发布 | `anland-consumer-compat-5.19` | `.apk` + `.sha256` |
+| Anland consumer APK（候选） | `build-anland-consumer`（上游 `legacy` 固定 SHA + 三个本地补丁） | `anland-consumer-mali` | `.apk` + `.sha256`；debug keystore 与旧包不同 |
 
-使用者只需从 Releases 下载资产，不需要拉源码编译。两个 consumer APK 的签名不同，覆盖安装前先执行 `pm uninstall -k com.anland.consumer`；Droidspaces app 的 Anland “启动”按钮当前只匹配 5.19 兼容包。
+使用者只需从 Releases 下载资产，不需要拉源码编译。新旧 consumer APK 的签名不同，不能直接覆盖安装；切换候选前备份并卸载旧包，再重配设置。构建后需以 `aapt dump xmltree` 核对实际 manifest 与活动入口，真机验证后才替换 live。
 
 ## 5. 仓库结构
 
@@ -233,8 +234,9 @@ niri/Smithay、Mesa、MaliBridge 都按“上游源码 + patch”构建，不维
 | `ksu-module/mali-host/` | bridge-reconcile、事件回调、KSU 模块打包 | 3.6 |
 | `ksu-module/gold-keyboard/` | Gold 键盘身份补丁、配置与模块构建 | 3.7 |
 | `rootfs/device/xring-o3/` | 容器侧安装器、profile、会话环境、wait-for-bridge、桌面包装 | 3.1–3.5 |
-| `patches/anland/` | Anland Touch seat 补丁 | 3.1、3.7 |
+| `patches/anland/` | 5.x consumer 的 stride、Gold 身份、root 探测与 niri axis 补丁 | 3.1、3.7 |
 | `patches/smithay/` | Smithay AFBC 线性尺寸校验 | 3.1 |
+| `patches/niri/` | 固定 niri v26.04 的 `libdisplay-info 0.4` 依赖补丁 | 3.1、3.8 |
 | `patches/mesa/` | dt-retire、kopper-retire 补丁 | 3.1、3.2 |
 | `patches/malibridge/` | AFBC 导出元数据、format-capacity、hook2、内存预算、wl-gone、control socket | 3.1、3.4、3.5 |
 | `src/zc-run/` | 应用分类启动器 | 3.3 |
@@ -296,7 +298,7 @@ ls -l /opt/mb-sock/mali.sock /opt/mb-sock/control.sock
 8. **镜像源滞后**：ALARM 镜像同步时间不一致；镜像内配置阿里云优先、官方兜底，仍可能出现“本地包比仓库新”的警告，安装依赖时需确认不会触发降级。
 9. **Java2D Vulkan 回退**：宿主可用内存接近预算下限时，`vkCreateDevice` 可能返回 `VK_ERROR_OUT_OF_DEVICE_MEMORY`；JBR 的回退路径存在崩溃风险，属于低频问题。
 10. **功耗不可排名**：设备充电时传感器数据不能用于整机功耗排名。
-11. **Anland consumer APK 契约**：上游 5.23 只提供 `MainActivity`/`SettingsActivity`；当前 Droidspaces app 的 Anland “启动”仍调用 `SecondaryActivity`，生产使用 5.19 兼容包。迁移到上游包需要补兼容 activity 或更新 Droidspaces app。
+11. **Anland consumer APK 契约**：上游 5.23、5.24 与 legacy HEAD 的 manifest 实际仍有 exported `SecondaryActivity`，旧文档“5.23 已移除”不成立。可基于 legacy HEAD 重建带补丁的候选；仍需核验实际 APK 的 manifest、签名与输入源行为，旧 5.19 包保留回退。
 
 ## 9. 关联项目
 

@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 jobs:
-  anland-smithay:
-    name: Anland + Smithay patches
+  anland-niri-smithay:
+    name: Anland consumer + niri + Smithay patches
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,17 +18,66 @@ jobs:
       - name: Clone Anland upstream
         run: git clone --depth 1 --branch legacy https://github.com/SuperTurtleDev/anland.git /tmp/anland
 
-      - name: Apply Touch patch
-        run: git -C /tmp/anland apply "$GITHUB_WORKSPACE/patches/anland/0001-touch-seat.patch"
+      - name: Apply consumer and niri patches in order
+        run: |
+          set -euo pipefail
+          for patch in \
+            patches/anland/0001-consumer-stride-zero-fallback.patch \
+            patches/anland/0002-consumer-gold-identity-15d9.patch \
+            patches/anland/0003-consumer-root-probe-local-fallback.patch \
+            patches/anland/0004-niri-pointer-axis-v120-zero.patch; do
+            git -C /tmp/anland apply --check "$GITHUB_WORKSPACE/$patch"
+            git -C /tmp/anland apply --whitespace=nowarn "$GITHUB_WORKSPACE/$patch"
+            git -C /tmp/anland apply --check --reverse "$GITHUB_WORKSPACE/$patch"
+          done
+          ! grep -q '0001-touch-seat' .github/workflows/*.yml
+          grep -q 'queue_consumer_device_added' /tmp/anland/producers/niri/anland_backend/input.rs
+          ! grep -q '=> Some(f64::from(self.discrete) \* 120.)' /tmp/anland/producers/niri/anland_backend/input.rs
+          grep -q 'if self.discrete != 0' /tmp/anland/producers/niri/anland_backend/input.rs
 
       - name: Apply Smithay AFBC patch
         run: git -C /tmp/anland apply "$GITHUB_WORKSPACE/patches/smithay/0001-afbc-linear-size-check.patch"
 
       - name: Validate Smithay patch against pinned revision
         run: |
+          set -euo pipefail
           git clone --filter=blob:none https://github.com/Smithay/smithay.git /tmp/smithay
           git -C /tmp/smithay checkout ff5fa7df392cecfba049ffed55cdaa4e98a8e7ef
-          patch --dry-run -p1 -d /tmp/smithay -i /tmp/anland/producers/niri/Arch_v5/smithay.patch
+          git -C /tmp/smithay apply --check /tmp/anland/producers/niri/Arch_v5/smithay.patch
+          sha256sum /tmp/anland/producers/niri/Arch_v5/smithay.patch
+
+      - name: Validate niri libdisplay-info 0.4 patch against pinned v26.04
+        run: |
+          set -euo pipefail
+          git init /tmp/niri
+          git -C /tmp/niri remote add origin https://github.com/niri-wm/niri.git
+          git -C /tmp/niri fetch --depth 1 origin 8ed0da44d974c32c6877d2f4630c314da0717ecb
+          git -C /tmp/niri checkout --detach FETCH_HEAD
+          git -C /tmp/niri apply --check /tmp/anland/producers/niri/Arch_v5/niri.patch
+          git -C /tmp/niri apply --whitespace=nowarn /tmp/anland/producers/niri/Arch_v5/niri.patch
+          git -C /tmp/niri apply --check "$GITHUB_WORKSPACE/patches/niri/0001-libdisplay-info-0.4.patch"
+          git -C /tmp/niri apply --whitespace=nowarn "$GITHUB_WORKSPACE/patches/niri/0001-libdisplay-info-0.4.patch"
+          grep -q 'PolyMeilex/libdisplay-info-rs' /tmp/niri/Cargo.toml
+          grep -q 'rev = "a2890463af474e4ec3f0037d54d53caba2b9f38b"' /tmp/niri/Cargo.toml
+          test "$(grep -c 'git+https://github.com/PolyMeilex/libdisplay-info-rs?rev=a2890463' /tmp/niri/Cargo.lock)" = 3
+
+  gold-keyboard-patch:
+    name: Gold Keyboard identity patch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply identity patch to pinned Gold v1.1.3
+        run: |
+          set -euo pipefail
+          git init /tmp/gold
+          git -C /tmp/gold remote add origin https://github.com/Goldzxcbug/Gold_Keyboardremaps.git
+          git -C /tmp/gold fetch --depth 1 origin 1d4098778f78b5fa83ee18e7e5fd50eadacde1f9
+          git -C /tmp/gold checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/gold rev-parse HEAD)" = 1d4098778f78b5fa83ee18e7e5fd50eadacde1f9
+          git -C /tmp/gold apply --check "$GITHUB_WORKSPACE/ksu-module/gold-keyboard/patches/0001-xiaomi-15d9-00a3-identity.patch"
+          git -C /tmp/gold apply --whitespace=nowarn "$GITHUB_WORKSPACE/ksu-module/gold-keyboard/patches/0001-xiaomi-15d9-00a3-identity.patch"
+          grep -q '^#define VIRTUAL_VENDOR 0x15d9$' /tmp/gold/fn_remap.c
+          grep -q '^#define VIRTUAL_PRODUCT 0x00a3$' /tmp/gold/fn_remap.c
 
   syntax:
     name: Shell and Python syntax

@@ -1,8 +1,8 @@
 diff --git a/fn_remap.c b/fn_remap.c
-index f764dbb..ff30bf1 100644
+index 9c11b2c..dd01eaf 100644
 --- a/fn_remap.c
 +++ b/fn_remap.c
-@@ -76,8 +76,11 @@
+@@ -80,8 +80,11 @@
  // grabs them during immersive sessions, and streams the already-remapped evdev
  // events to the desktop. Android receives the output again after it ungrabs.
  // tests/test_device_identity.sh checks the native helper and app discovery.
