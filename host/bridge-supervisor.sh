@@ -105,6 +105,11 @@ if [ -x "$SELF_DIR/anland-link.sh" ]; then
     (
         while :; do
             "$SELF_DIR/anland-link.sh" --all >/dev/null 2>&1 || true
+            # Only the shared host supervisor reconciles peer containers.
+            # Per-container supervisors must not spawn bridges for each other.
+            if [ "$SRV" = "/data/local/tmp/xring-o3-host" ] && [ -x "$SELF_DIR/bridge-reconcile.sh" ]; then
+                SKIP_CTR="$CTR" "$SELF_DIR/bridge-reconcile.sh" >/dev/null 2>&1 || true
+            fi
             sleep 2
         done
     ) &
