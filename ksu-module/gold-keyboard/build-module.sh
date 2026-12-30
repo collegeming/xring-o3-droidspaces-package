@@ -78,6 +78,10 @@ grep -q '^#define VIRTUAL_VENDOR 0x15d9'  "$work/src/fn_remap.c" || {
     echo "补丁未生效：VIRTUAL_VENDOR != 0x15d9" >&2; exit 1; }
 grep -q '^#define VIRTUAL_PRODUCT 0x00a3' "$work/src/fn_remap.c" || {
     echo "补丁未生效：VIRTUAL_PRODUCT != 0x00a3" >&2; exit 1; }
+grep -q '^#define VIRTUAL_ANDROID_NAME "Xiaomi Keyboard SysKeys"' "$work/src/fn_remap.c" || {
+    echo "补丁未生效：缺少 Xiaomi Keyboard SysKeys 输出节点" >&2; exit 1; }
+grep -q 'android_mapping=' "$work/src/fn_remap.c" || {
+    echo "补丁未生效：缺少 android_mapping 配置通道" >&2; exit 1; }
 
 # NDK 的 prebuilt 目录名随宿主平台变化（linux-x86_64 / windows-x86_64 / darwin-*），
 # 按实际存在的目录选择，不在脚本里写死。
@@ -126,7 +130,7 @@ done
 [ -d "$work/src/webroot" ] && cp -a "$work/src/webroot" "$work/out/webroot"
 
 # 描述里标出本设备定制，避免与上游同版本号产物混淆。
-sed -i.bak 's|^description=.*|description=Gold Keyboard Remaps（本设备定制：虚拟键盘伪装 Xiaomi 15d9:00a3，MIUI 原生快捷键可用）|' \
+sed -i.bak 's|^description=.*|description=Gold Keyboard Remaps（本设备定制：虚拟键盘伪装 Xiaomi 15d9:00a3，MIUI 原生快捷键与 Anland Android 系统键双通道）|' \
     "$work/out/module.prop" && rm -f "$work/out/module.prop.bak"
 module_version=$(awk -F= '$1=="version"{print $2; exit}' "$work/src/module.prop")
 

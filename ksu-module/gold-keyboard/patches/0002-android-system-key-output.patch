@@ -1,0 +1,320 @@
+diff --git a/fn_remap.c b/fn_remap.c
+index dd01eaf..33480c9 100644
+--- a/fn_remap.c
++++ b/fn_remap.c
+@@ -61,6 +61,16 @@
+ #define INPUT_DIR_PATH "/dev/input"
+ #endif
+ #define VIRTUAL_NAME_PREFIX "Gold Keyboardremaps"
++// Name of the node that carries keys meant for Android. It must not start with
++// VIRTUAL_NAME_PREFIX: Anland identifies Gold output by that prefix and grabs
++// it for the container desktop, which would swallow these keys again.
++#define VIRTUAL_ANDROID_NAME "Xiaomi Keyboard SysKeys"
++// MIUI runs its native screenshot/volume/brightness handling only for a device
++// reporting the physical IIC keyboard's identity. Spelled out here instead of
++// reusing VIRTUAL_VENDOR/VIRTUAL_PRODUCT so this node keeps working even if the
++// identity patch is ever dropped.
++#define VIRTUAL_ANDROID_VENDOR 0x15d9
++#define VIRTUAL_ANDROID_PRODUCT 0x00a3
+ #define COLOROS_WINDOW_LAUNCHER "/data/adb/modules/Gold_Keyboardremaps/bin/coloros-window-launcher.jar"
+ #define COLOROS_WINDOW_LAUNCHER_CLASS "gold.keyboardremaps.ColorOS"
+ #define COLOROS_SCREENSHOT_LAUNCHER "/data/adb/modules/Gold_Keyboardremaps/bin/coloros-window-launcher.jar"
+@@ -120,6 +130,9 @@ typedef struct {
+     RuleAction action;
+     int target[MAX_COMBO_KEYS];
+     size_t target_count;
++    // Targets of such a rule go to the Android-facing node instead of the
++    // desktop-facing one.
++    bool android_output;
+     char component[256];
+     bool launch_freeform;
+     bool close_on_repeat;
+@@ -168,6 +181,9 @@ typedef struct {
+     bool discarding_frame;
+     bool active_rules[MAX_RULES];
+     unsigned int target_refs[KEY_MAX + 1];
++    // Refcounts for the same keys when a rule sends them to the Android node.
++    // Kept apart from target_refs so one key may be used by both routes.
++    unsigned int android_refs[KEY_MAX + 1];
+     struct input_event output_batch[OUTPUT_BATCH_EVENTS];
+     size_t output_batch_count;
+     bool batching_output;
+@@ -175,11 +191,20 @@ typedef struct {
+ 
+ static volatile sig_atomic_t keep_running = 1;
+ 
++// Output node for rules that must reach Android rather than the desktop.
++// Anland grabs the "Gold Keyboardremaps" nodes during an immersive session, so
++// anything written there never comes back to Android. This second node is named
++// outside that prefix and carries no letter keys, which keeps Anland from
++// claiming it, while its Xiaomi identity still lets MIUI run the native
++// shortcut handling. -1 means the config asks for no such rules.
++static int g_android_fd = -1;
++
+ static void index_config_keys(Config *config);
+ static void canonicalize_config_rules(Config *config);
+ static int canonical_key(const Config *config, int key);
+ static bool is_modifier_key(int key);
+ static int emit_key(DeviceContext *device, const struct input_event *original, int key, int value);
++static int emit_android_key(const struct input_event *original, int key, int value);
+ static int flush_forwarded_events(DeviceContext *device);
+ static int write_event(int fd, const struct input_event *event);
+ 
+@@ -362,7 +387,7 @@ static bool parse_combo(char *text, int output[MAX_COMBO_KEYS], size_t *count) {
+     return parsed != 0;
+ }
+ 
+-static bool add_mapping(Config *config, const char *mapping_text) {
++static bool add_mapping(Config *config, const char *mapping_text, bool android_output) {
+     char text[256];
+     snprintf(text, sizeof(text), "%s", mapping_text);
+     char *separator = strstr(text, "=>");
+@@ -373,6 +398,7 @@ static bool add_mapping(Config *config, const char *mapping_text) {
+     char *source_text = trim(text);
+     char *target_text = trim(separator + 2);
+     MappingRule rule = {0};
++    rule.android_output = android_output;
+     if (!parse_combo(source_text, rule.source, &rule.source_count) ||
+         !parse_combo(target_text, rule.target, &rule.target_count)) {
+         return false;
+@@ -534,7 +560,7 @@ static void add_default_mappings(Config *config) {
+         "KEY_FN+KEY_MINUS=>KEY_F11", "KEY_FN+KEY_EQUAL=>KEY_F12",
+     };
+     for (size_t index = 0; index < sizeof(mappings) / sizeof(mappings[0]); index++) {
+-        (void)add_mapping(config, mappings[index]);
++        (void)add_mapping(config, mappings[index], false);
+     }
+ }
+ 
+@@ -693,9 +719,14 @@ static void load_config_profile(Config *config, const char *profile) {
+         if (profile != NULL && strcmp(section, profile) != 0) {
+             continue;
+         }
+-        if (strncmp(value, "mapping=", 8) == 0) {
++        if (strncmp(value, "android_mapping=", 16) == 0) {
++            char *rule = trim(value + 16);
++            if (!add_mapping(config, rule, true)) {
++                log_rejected_rule(line_number, "android mapping rule", rule);
++            }
++        } else if (strncmp(value, "mapping=", 8) == 0) {
+             char *rule = trim(value + 8);
+-            if (!add_mapping(config, rule)) {
++            if (!add_mapping(config, rule, false)) {
+                 log_rejected_rule(line_number, "mapping rule", rule);
+             }
+         } else if (strncmp(value, "launch=", 7) == 0) {
+@@ -768,6 +799,14 @@ static int release_all_keys(DeviceContext *device) {
+             }
+             released = true;
+         }
++        // Android-node targets are released on their own node, which carries
++        // its own SYN; they must not force a report on the desktop node.
++        if (device->android_refs[key] != 0) {
++            if (emit_android_key(&release, key, 0) < 0) {
++                return -1;
++            }
++            device->android_refs[key] = 0;
++        }
+         device->target_refs[key] = 0;
+         device->pressed[key] = false;
+         device->pending[key] = false;
+@@ -1268,6 +1307,92 @@ static int declare_mapping_targets(int fd) {
+     return result;
+ }
+ 
++/*
++ * Whether any profile sends a mapping to Android. The node is only worth
++ * creating when one does: an idle extra keyboard would still be picked up by
++ * every input scan on the device.
++ */
++static bool config_uses_android_output(void) {
++    Config *all = calloc(1, sizeof(*all));
++    if (all == NULL) {
++        return false;
++    }
++    load_config_profile(all, NULL);
++    bool used = false;
++    for (size_t index = 0; index < all->rule_count && !used; index++) {
++        used = all->rules[index].android_output;
++    }
++    free(all);
++    return used;
++}
++
++/*
++ * Creates the node Android-facing rules write to.
++ *
++ * Three properties keep it out of Anland's way while staying usable by MIUI:
++ * the name does not carry VIRTUAL_NAME_PREFIX, so Anland never mistakes it for
++ * Gold output; it declares no letter keys, so Anland classifies it as a button
++ * cluster rather than a keyboard and does not grab it; and it reports the Xiaomi
++ * identity, which is what makes MIUI run its native shortcut handling.
++ */
++static int create_android_keyboard(void) {
++    Config *all = calloc(1, sizeof(*all));
++    if (all == NULL) {
++        return -1;
++    }
++    // A NULL profile collects every section, so a later profile switch cannot
++    // ask for a key this node never declared.
++    load_config_profile(all, NULL);
++
++    int fd = open("/dev/uinput", O_RDWR | O_NONBLOCK | O_CLOEXEC);
++    if (fd < 0) {
++        free(all);
++        return -1;
++    }
++    bool usable = ioctl(fd, UI_SET_EVBIT, EV_KEY) >= 0;
++    bool declared[KEY_MAX + 1] = {false};
++    for (size_t index = 0; index < all->rule_count && usable; index++) {
++        const MappingRule *rule = &all->rules[index];
++        if (!rule->android_output) {
++            continue;
++        }
++        for (size_t key_index = 0; key_index < rule->target_count; key_index++) {
++            int key = rule->target[key_index];
++            if (key < 0 || key > KEY_MAX || declared[key]) {
++                continue;
++            }
++            declared[key] = true;
++            if (ioctl(fd, UI_SET_KEYBIT, key) < 0) {
++                usable = false;
++                break;
++            }
++        }
++    }
++    free(all);
++    if (!usable) {
++        close(fd);
++        return -1;
++    }
++
++    struct uinput_setup setup = {0};
++    snprintf(setup.name, sizeof(setup.name), "%s", VIRTUAL_ANDROID_NAME);
++    setup.id.bustype = BUS_USB;
++    setup.id.vendor = VIRTUAL_ANDROID_VENDOR;
++    setup.id.product = VIRTUAL_ANDROID_PRODUCT;
++    // Must differ from the Gold output nodes' 0x0101. Android's InputReader
++    // folds event nodes that share vendor/product/bus/version into a single
++    // InputDevice and names it after whichever node it met first; the merged
++    // device then hides the Gold name from Anland's InputManager discovery.
++    setup.id.version = 0x0102;
++    if (ioctl(fd, UI_DEV_SETUP, &setup) < 0 || ioctl(fd, UI_DEV_CREATE) < 0) {
++        close(fd);
++        return -1;
++    }
++    fprintf(stderr, "fn-remap: Android key output on '%s' (%04x:%04x)\n",
++            VIRTUAL_ANDROID_NAME, VIRTUAL_ANDROID_VENDOR, VIRTUAL_ANDROID_PRODUCT);
++    return fd;
++}
++
+ static int create_virtual_keyboard(int source_fd, const char *source_path) {
+     uint8_t key_bits[(KEY_MAX + 8) / 8] = {0};
+     uint8_t led_bits[(LED_MAX + 8) / 8] = {0};
+@@ -1519,6 +1644,25 @@ static int emit_key(DeviceContext *device, const struct input_event *original, i
+     return forward_event(device, &output);
+ }
+ 
++static int emit_android_key(const struct input_event *original, int key, int value) {
++    if (g_android_fd < 0) {
++        return 0;
++    }
++    struct input_event output = *original;
++    output.type = EV_KEY;
++    output.code = (uint16_t)key;
++    output.value = value;
++    if (write_event(g_android_fd, &output) < 0) {
++        return -1;
++    }
++    // Written outside the batch, so the SYN is sent per key: it keeps the pair
++    // atomic for Android and costs nothing at keyboard event rates.
++    struct input_event sync = {0};
++    sync.type = EV_SYN;
++    sync.code = SYN_REPORT;
++    return write_event(g_android_fd, &sync);
++}
++
+ static void launch_rule_app(const MappingRule *rule) {
+     char command[1024];
+     int length;
+@@ -1673,6 +1817,25 @@ static bool rule_targets_key(const MappingRule *rule, int key) {
+ // Between those events ordinary input must still see the modifiers held.
+ static int emit_rule_targets(DeviceContext *device, const MappingRule *rule,
+                              const struct input_event *event, int value) {
++    if (rule->android_output) {
++        for (size_t step = 0; step < rule->target_count; step++) {
++            size_t index = value == 0 ? rule->target_count - 1 - step : step;
++            int key = rule->target[index];
++            unsigned int *refs = &device->android_refs[key];
++            bool emit;
++            if (value == 1) {
++                emit = (*refs)++ == 0;
++            } else if (value == 0) {
++                emit = *refs != 0 && --(*refs) == 0;
++            } else {
++                emit = *refs != 0;
++            }
++            if (emit && emit_android_key(event, key, value) < 0) {
++                return -1;
++            }
++        }
++        return 0;
++    }
+     unsigned int targets = 0;
+     for (size_t index = 0; index < rule->target_count; index++) {
+         int key = rule->target[index];
+@@ -2943,6 +3106,16 @@ int main(int argc, char **argv) {
+         return capture_key_events((unsigned int)seconds, collect_all);
+     }
+ 
++    // Created once and kept for the process lifetime: Anland decides on this
++    // node when it scans, and a node that appears and disappears per key would
++    // be re-inspected by every scan in between.
++    if (config_uses_android_output()) {
++        g_android_fd = create_android_keyboard();
++        if (g_android_fd < 0) {
++            fprintf(stderr, "fn-remap: Android key output unavailable: %s\n", strerror(errno));
++        }
++    }
++
+     unsigned int retry_delay = RETRY_DELAY_INITIAL_SECONDS;
+     while (keep_running) {
+         Config config;
+@@ -3020,5 +3193,10 @@ int main(int argc, char **argv) {
+     // empty set with a fresh timestamp instead of leaving a stale claim behind
+     // for the reader to age out.
+     status_release(NULL, 0);
++    if (g_android_fd >= 0) {
++        (void)ioctl(g_android_fd, UI_DEV_DESTROY);
++        close(g_android_fd);
++        g_android_fd = -1;
++    }
+     return 0;
+ }
+diff --git a/webroot/app.js b/webroot/app.js
+index 9a7e955..09753b1 100644
+--- a/webroot/app.js
++++ b/webroot/app.js
+@@ -434,6 +434,12 @@ function parseConfig(text) {
+       state.selected.add(line.slice(7));
+       continue;
+     }
++    if (line.startsWith("android_mapping=")) {
++      const [source, target] = line.slice(16).split("=>");
++      if (!source || !target) continue;
++      ruleSink().push({ type: "keys", source: source.split("+").filter(Boolean), target: target.split("+").filter(Boolean), androidOutput: true });
++      continue;
++    }
+     if (line.startsWith("mapping=")) {
+       const [source, target] = line.slice(8).split("=>");
+       if (!source || !target) continue;
+@@ -1590,7 +1596,8 @@ function appendRuleLines(lines, rule) {
+         lines.push(`screenshot=${rule.source.join("+")}=>${rule.screenshotMode}`);
+       }
+     } else {
+-      lines.push(`mapping=${rule.source.join("+")}=>${rule.target.join("+")}`);
++      const prefix = rule.androidOutput ? "android_mapping=" : "mapping=";
++      lines.push(`${prefix}${rule.source.join("+")}=>${rule.target.join("+")}`);
+     }
+ }
+ 

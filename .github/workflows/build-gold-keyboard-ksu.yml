@@ -70,6 +70,8 @@ jobs:
           # 补丁必须能干净应用；应用前先确认它要改的行确实存在且是旧值。
           git -C .upstream-gold apply --check \
             "$GITHUB_WORKSPACE/ksu-module/gold-keyboard/patches/0001-xiaomi-15d9-00a3-identity.patch"
+          git -C .upstream-gold apply --check \
+            "$GITHUB_WORKSPACE/ksu-module/gold-keyboard/patches/0002-android-system-key-output.patch"
           grep -q '^#define VIRTUAL_VENDOR 0xffff$'  .upstream-gold/fn_remap.c
           grep -q '^#define VIRTUAL_PRODUCT 0xffff$' .upstream-gold/fn_remap.c
 
@@ -155,6 +157,6 @@ jobs:
             [ "${{ inputs.prerelease }}" = "true" ] && prerelease_flag=(--prerelease)
             gh release create "$tag" "$archive" "$archive.sha256" \
               --title "Gold Keyboard Remaps ${version} (yingtian)" \
-              --notes "由 \`build-gold-keyboard-ksu.yml\` 从上游 ${GOLD_TAG} 构建，应用 \`0001-xiaomi-15d9-00a3-identity.patch\`（虚拟键盘伪装 Xiaomi 15d9:00a3，MIUI 原生截图/音量/亮度快捷键可用）。" \
+              --notes "由 \`build-gold-keyboard-ksu.yml\` 从上游 ${GOLD_TAG} 构建，应用 \`0001-xiaomi-15d9-00a3-identity.patch\`（虚拟键盘伪装 Xiaomi 15d9:00a3，MIUI 原生快捷键可用）与 \`0002-android-system-key-output.patch\`（独立 Xiaomi Keyboard SysKeys 节点承载 android_mapping，Anland 沉浸时 Fn 层系统键仍回 Android）。" \
               "${prerelease_flag[@]}"
           fi

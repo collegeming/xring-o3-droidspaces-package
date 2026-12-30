@@ -21,8 +21,9 @@ ID 不匹配时 MIUI 直接跳过该设备，这些键全部失效。
 副本（避免和上游分叉后长期失同步）。
 
 ```
-patches/0001-xiaomi-15d9-00a3-identity.patch   虚拟设备身份改写（唯一改动）
-config/config.conf                             默认方案全透传 + Anland 方案（顶排→F1–F12、Fn 层系统键）
+patches/0001-xiaomi-15d9-00a3-identity.patch      虚拟设备身份改写
+patches/0002-android-system-key-output.patch      android_mapping 与独立 Xiaomi Keyboard SysKeys 节点
+config/config.conf                                默认方案全透传 + Anland 方案（顶排→F1–F12、Fn 层系统键）
 ```
 
 **Anland 侧必须同步**：Anland 判断"是否安装 Gold"时硬编码上游身份
@@ -35,8 +36,8 @@ config/config.conf                             默认方案全透传 + Anland �
 
 由 `.github/workflows/build-gold-keyboard-ksu.yml` 完成，不需要本地 NDK：
 
-- checkout 上游固定 tag（`v1.1.1`，commit 做精确校验）
-- 应用 `patches/*.patch`（应用前 `--check`，应用后校验两个常量）
+- checkout 上游固定 tag（`v1.1.3`，commit 做精确校验）
+- 应用 `patches/*.patch`（应用前 `--check`，应用后校验身份常量与 Android 输出节点）
 - 调用上游自带的 `.github/workflows/manual-build.yml` 同款步骤：NDK clang 编
   `fn_remap.c`、javac+d8 编 `ColorOS.java`、打包模块 zip
 - 上传 artifact（可选发布 Release）
@@ -67,8 +68,17 @@ Anland 沉浸式模式要抓取按键转发给容器桌面。默认输入源 `di
 键盘经 Gold 的虚拟设备。切换后：
 
 - Anland 进入沉浸式 → 写 `/data/adb/modules/Gold_Keyboardremaps/anland-profile`
-  → Gold 每秒轮询到该文件 → 切到 Anland 配置（顶排 `F1`–`F12`，`Fn`+键出原键）
+  → Gold 每秒轮询到该文件 → 切到 Anland 配置
 - 退出沉浸式 → 删除该文件 → Gold 回到默认直通，Android 原生快捷键恢复
+
+## 两条输出通道（0002）
+
+Anland 沉浸式会 grab 所有名字以 `Gold Keyboardremaps` 开头的虚拟节点；如果 Fn 层系统键也走这个节点，Android 将收不到亮度/音量等按键。因此配置区分：
+
+- `mapping=`：写入 Gold 虚拟键盘，进入 Anland 容器桌面；用于顶排 `KEY_BRIGHTNESSDOWN=>KEY_F1` 等，桌面的 `F1` 由 niri/Umbriel 绑定到 `/usr/bin/mark-shot`，`F3` 绑定到 `mark-shot --pin-clipboard`。
+- `android_mapping=`：写入独立节点 `Xiaomi Keyboard SysKeys`（`15d9:00a3`，版本 `0x0102`，不声明字母键、不带 Gold 名称前缀）；Anland 不会 grab 它，MIUI 仍按原生键盘处理。`KEY_F1=>KEY_BRIGHTNESSDOWN` 等 Fn 层系统键必须放在这里。
+
+WebUI 会保留已有的 `android_mapping=` 规则并以 `androidOutput` 标记写回；新加规则仍默认走 `mapping=`。
 
 ## 已验证按键（伪装 `15d9:00a3` 后）
 
