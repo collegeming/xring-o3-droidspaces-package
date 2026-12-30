@@ -6,7 +6,7 @@
 
 | 位置 | 内容 | 问题 |
 | --- | --- | --- |
-| `collegeming/Droidspaces-Arch-Niri-rootfs-builder` | 设备 profile、Mali 栈安装器、card0/Anland unit、偏好阶段、host 包脚本 | 构建逻辑与设备补丁混在一起；补丁更新要改 builder |
+| `collegeming/Droidspaces-Arch-Noctalia-rootfs-builder` | 设备 profile、Mali 栈安装器、card0/Anland unit、偏好阶段、host 包脚本；支持 Arch+Umbriel、Arch+niri、Fedora+KDE | 构建逻辑与设备补丁混在一起；补丁更新要改 builder |
 | `collegeming/mesa-cross` | 历史 Mesa/MaliBridge CI；workflow 已迁到本仓库 | 只读保留，待新 workflow 验证后停用 |
 | `Goldzxcbug/anland` | Anland 上游 fork；niri/Smithay patch、overlay、PKGBUILD | 我们只依赖其中两个补丁，但 fork 带 HUD 等无关改动 |
 | `Goldzxcbug/droidspaces-package` | Anland/niri 包的上游 CI 与 Release | 本仓库已发布自己的 `anland-niri-packages` |
@@ -32,7 +32,7 @@
   docs/                                  架构、复刻、整合
   Releases                               mali-stack、mali-host
 
-collegeming/Droidspaces-Arch-Niri-rootfs-builder
+collegeming/Droidspaces-Arch-Noctalia-rootfs-builder
   xring-o3-mali                          镜像构建；消费本仓库的 Release 资产
 
 niri 包仓库（建议 xring-o3-niri-package 或本仓库 workflow）

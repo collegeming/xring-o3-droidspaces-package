@@ -10,7 +10,7 @@
 | Root | KernelSU 可用 | `adb shell su -c id` |
 | GPU 节点 | `/dev/mali0` 存在 | `ls -l /dev/mali0` |
 | DRM | 主节点 `/dev/dri/card0`，无 `renderD*` | `ls -l /dev/dri` |
-| Droidspaces | 7.1.0 APK，daemon 正常 | `/data/local/Droidspaces/bin/droidspaces show` |
+| Droidspaces | 7.6.0 APK，daemon 正常 | `/data/local/Droidspaces/bin/droidspaces show` |
 | Anland | `com.anlandnext` + `com.anland.consumer` | `pm list packages | grep anland` |
 | 主机工具 | `adb`；打包需要 `zstd`、GNU tar | `zstd --version` |
 
@@ -20,11 +20,11 @@
 
 ```sh
 # 解包
-tar --zstd -xf xring-o3-mali-host-2026.11.08.tar.zst
+tar --zstd -xf xring-o3-mali-host-2026.11.08-2.tar.zst
 
 # PC 通过 adb 安装（多设备时加 --serial）
 bash mali-host/scripts/install-host.sh \
-     --bundle xring-o3-mali-host-2026.11.08.tar.zst \
+     --bundle xring-o3-mali-host-2026.11.08-2.tar.zst \
      --serial 0308A880499C3540
 ```
 
@@ -46,7 +46,7 @@ adb shell su -c 'sh /data/local/tmp/xring-o3-host/install-host.sh \
 
 ### 2.1 KernelSU 模块方式（可选）
 
-`xring-o3-mali-host-ksu-2026.11.08.zip` 把同样的 host 脚本与 server 打包成 KernelSU 模块，适合快速部署多台设备。
+`xring-o3-mali-host-ksu-2026.11.08-2.zip` 把同样的 host 脚本与 server 打包成 KernelSU 模块，适合快速部署多台设备。
 
 - 安装阶段只复制文件，不启动进程；
 - 开机默认自动启动 bridge，与 `droidspaces`、`anland-daemon`、旧 `malibridge` 模块的行为一致；
@@ -77,21 +77,23 @@ budget.conf   4096 / 2048 / 2048 / 60000
 
 ## 4. 构建 rootfs 镜像
 
-在 `collegeming/Droidspaces-Arch-Niri-rootfs-builder` 的 `xring-o3-mali` 分支运行 workflow，关键输入：
+在 `collegeming/Droidspaces-Arch-Noctalia-rootfs-builder` 的 `xring-o3-mali` 分支运行 `build-xring-o3-release.yml`（三系统统一构建）或 `build-rootfs-releases.yml`（单系统），关键输入：
 
 | 输入 | 值 |
 | --- | --- |
 | `build_target` | `Arch` |
-| `desktop` | `niri` |
+| `desktop` | `Niri`（或 `Umbriel`、`KDE`，按目标系统选择） |
 | `display_backend` | `anland-wayland` |
 | `device_profile` | `xring-o3` |
 | `apply_preferences` | `true` |
-| `mali_stack_bundle_url` | `xring-o3-mali-stack-2026.11.08-v2.tar.zst` 的下载地址 |
-| `mali_stack_bundle_sha256` | `159ddd879241df78baa2f476e38ac1756e1a9b44c778bd0b8b7c18e50389c08d` |
-| `mali_stack_version` | `2026.11.08` |
+| `mali_stack_bundle_url` | `https://github.com/collegeming/xring-o3-droidspaces-package/releases/download/xring-o3-mali-stack-2026.11.12/xring-o3-mali-stack-2026.11.12-v1.tar.zst` |
+| `mali_stack_bundle_sha256` | `b628b688ccd287a4d7c953c4ae93743b9a79d4e0e6f1cdaac15a2f7e047d3e06` |
+| `mali_stack_version` | `2026.11.12-v1` |
 | `wayland_package_repository` | `collegeming/xring-o3-droidspaces-package`（已发布带 Touch/AFBC 的 `anland-niri-packages`） |
 
 `device_profile=xring-o3` 会强制 `ENABLE_mesa=true`，并在缺少 bundle URL/SHA 时直接失败，避免产出无 GPU 栈的镜像。
+
+三种系统的完整部署（包括 Arch+Umbriel 原生 Anland 零拷贝 stage、Fedora KDE、Anland consumer 窗口和回退）见 builder 的 [`docs/xring-o3-deploy.md`](https://github.com/collegeming/Droidspaces-Arch-Noctalia-rootfs-builder/blob/xring-o3-mali/docs/xring-o3-deploy.md)。
 
 镜像内的最终阶段顺序：
 

@@ -11,7 +11,7 @@
 | SoC / GPU | XRING-O3 / Mali-G2-Ultra-NX MC16 |
 | 内核 GPU 接口 | Mali kbase（`/dev/mali0`，字符设备 `10,307`） |
 | DRM | 只有 `/dev/dri/card0`（`226:0`），没有 `renderD*` |
-| 容器 | Droidspaces 7.1.0，容器名 `archniri`，systemd init |
+| 容器 | Droidspaces 7.6.0，容器名 `archniri`，systemd init |
 
 主机侧与容器侧的分界：
 
@@ -53,7 +53,7 @@ flowchart LR
 
 | 组件 | 当前路径 | 说明 | 发布方式 |
 | --- | --- | --- | --- |
-| Droidspaces | `/data/local/Droidspaces/bin/droidspaces` | v7.1.0，APK 安装；不在 PATH | 上游 APK |
+| Droidspaces | `/data/local/Droidspaces/bin/droidspaces` | v7.6.0，APK 安装；不在 PATH | 上游 APK |
 | 容器配置 | `/data/local/tmp/archniri-5x.config` | `enable_anland=1`、`enable_gpu_mode=1`、绑定 `/dev/dma_heap` 与 `/data/local/tmp/vtest` | 文档/模板 |
 | Anland daemon | `com.anlandnext` | 显示 producer，socket 在 `/data/local/Droidspaces/Net/anland-<hash>.sock` | 上游 APK |
 | Anland consumer | `com.anland.consumer` | 显示 consumer，负责 Android 表面 | 上游 APK |
@@ -66,13 +66,13 @@ flowchart LR
 
 `vkbridge-server` 的 SHA-256：`729aa213798b29478cc12d475fc5b6eb5a2c9507c4cde6b5a7e075cc73bf480d`。
 
-`xring-o3-mali-host-2026.11.08.tar.zst`：3,690,365 B，SHA-256 `3def93c0b01bdf5437e9094219a00e62e1495c0da39db93ff84ac5fae31fe179`，包含 `bin/vkbridge-server`、6 个脚本、`host.env.example`、`manifest.env`、`SHA256SUMS`。
+`xring-o3-mali-host-2026.11.08-2.tar.zst`：3,675,133 B，SHA-256 `ce6b5b816d12f10f06aa50d76cfc4c6d96fd62d1482f1a89533a68d769ad91ec`，包含 `bin/vkbridge-server`、主机脚本、`host.env.example`、`manifest.env`、`SHA256SUMS`。
 
 ## 4. 容器侧组件
 
 ### 4.1 Mali stack v2
 
-`xring-o3-mali-stack-2026.11.08-v2.tar.zst`：10,221,520 B，SHA-256 `159ddd879241df78baa2f476e38ac1756e1a9b44c778bd0b8b7c18e50389c08d`，23 个文件，13 个 ELF 均为 AArch64。
+`xring-o3-mali-stack-2026.11.12-v1.tar.zst`：SHA-256 `b628b688ccd287a4d7c953c4ae93743b9a79d4e0e6f1cdaac15a2f7e047d3e06`；当前 builder 三系统构建固定使用此版本。
 
 | 组 | 文件 | 用途 |
 | --- | --- | --- |
@@ -123,7 +123,7 @@ niri 的构建方式是把官方源码、`niri.patch` 和 Anland 后端 overlay 
 
 | 仓库/分支 | 作用 | 当前状态 |
 | --- | --- | --- |
-| `collegeming/Droidspaces-Arch-Niri-rootfs-builder` `xring-o3-mali` | rootfs 镜像构建：设备脚本按固定 commit 拉取、Mali 栈、偏好阶段 | 已推送，HEAD `95fe284` |
+| `collegeming/Droidspaces-Arch-Noctalia-rootfs-builder` `xring-o3-mali` | rootfs 镜像构建：设备脚本按固定 commit 拉取、Mali 栈、偏好阶段；支持 Arch+Umbriel、Arch+niri、Fedora+KDE | 已推送，默认分支 `xring-o3-mali` |
 | `collegeming/mesa-cross` | 历史 Mesa/MaliBridge CI；构建 workflow 已迁到本仓库 `.github/workflows/build-mesa.yml`、`build-malibridge.yml` | 只读保留，待新 workflow 验证后停用 |
 | `Goldzxcbug/droidspaces-package` | Anland/niri 预编译包的上游 CI 与 Release | 上游参考 |
 | 本仓库 `anland-niri-packages` | 带 Touch + AFBC 的 niri 包、xorg-xwayland、manifest | 已发布 |

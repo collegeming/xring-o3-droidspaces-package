@@ -8,7 +8,7 @@
 
 | 本模块负责 | 本模块不负责 |
 | --- | --- |
-| `vkbridge-server`（bionic AArch64）与主机脚本的安装 | 容器 rootfs 镜像；由 `collegeming/Droidspaces-Arch-Niri-rootfs-builder` 的 `xring-o3-mali` 分支构建 |
+| `vkbridge-server`（bionic AArch64）与主机脚本的安装 | 容器 rootfs 镜像；由 `collegeming/Droidspaces-Arch-Noctalia-rootfs-builder` 的 `xring-o3-mali` 分支构建 |
 | 安装清单、权限、`host.env` 首次生成与保留 | 容器内 Mesa、MaliBridge ICD、libgbm、`zc-run` 等；由 `xring-o3-mali-stack-<version>.tar.zst` 提供 |
 | bridge 开机自启（默认开启，可配置关闭） | Droidspaces 容器创建、Anland 绑定挂载、APK 安装 |
 

@@ -2,7 +2,7 @@
 
 面向 **小米平板 9 Pro Max（M367FC / XRing O3 / Android 17 / Mali-G2-Ultra-NX）** 的 Droidspaces + Arch + niri + Noctalia GPU 桌面：Android 宿主侧资产、KSU 模块、容器侧 Mali 栈、设备补丁与分发脚本。
 
-本仓库负责“容器之外”和“容器与 GPU 之间”的部分：宿主 bridge、Anland 与容器编排、Mali 栈 bundle、应用分类与启动环境、补丁与发布。容器 rootfs 本身由配套仓库 [Droidspaces-Arch-Niri-rootfs-builder](https://github.com/collegeming/Droidspaces-Arch-Niri-rootfs-builder) 构建，两者通过 bundle URL、sha256 和 niri 软件包仓库联动。
+本仓库负责“容器之外”和“容器与 GPU 之间”的部分：宿主 bridge、Anland 与容器编排、Mali 栈 bundle、应用分类与启动环境、补丁与发布。容器 rootfs 本身由配套仓库 [Droidspaces-Arch-Noctalia-rootfs-builder](https://github.com/collegeming/Droidspaces-Arch-Noctalia-rootfs-builder) 构建，两者通过 bundle URL、sha256 和 niri 软件包仓库联动。
 
 ## 1. 目标与约束
 
@@ -11,7 +11,7 @@
 | 设备 | 小米平板 9 Pro Max，型号 M367FC，平台 XRing O3 |
 | 系统 | Android 17；KernelSU + lkm4ctr 提供临时 root |
 | GPU | Mali-G2-Ultra-NX MC16；容器内没有 `renderD` 节点 |
-| 容器 | Droidspaces 7.1.0，Arch Linux ARM aarch64 |
+| 容器 | Droidspaces 7.6.0，Arch Linux ARM aarch64 |
 | 桌面 | niri-anland + Noctalia；Anland 5.x consumer 上屏 |
 | 显示 | 3408×2272@120，逻辑缩放 2；同一时间只有一个容器上屏 |
 
@@ -304,7 +304,7 @@ ls -l /opt/mb-sock/mali.sock /opt/mb-sock/control.sock
 
 | 项目 | 关系 |
 | --- | --- |
-| [collegeming/Droidspaces-Arch-Niri-rootfs-builder](https://github.com/collegeming/Droidspaces-Arch-Niri-rootfs-builder) | 构建容器 rootfs；消费本仓库的 Mali 栈 bundle 与 niri 包 |
+| [collegeming/Droidspaces-Arch-Noctalia-rootfs-builder](https://github.com/collegeming/Droidspaces-Arch-Noctalia-rootfs-builder) | 构建 Arch+Umbriel、Arch+niri、Fedora+KDE 容器 rootfs；消费本仓库的 Mali 栈 bundle 与 niri 包 |
 | [collegeming/anland-mali](https://github.com/collegeming/anland-mali) | 5.19 兼容 consumer APK 的来源（保留 `SecondaryActivity`）；已停止新增功能；niri producer 不依赖该 fork |
 | [ASEbrahim/MaliBridge](https://github.com/ASEbrahim/MaliBridge) | MaliBridge 上游；本仓库以补丁形式维护设备改动 |
 | [Goldzxcbug/anland](https://github.com/Goldzxcbug/anland) | Droidspaces 集成分支 |
