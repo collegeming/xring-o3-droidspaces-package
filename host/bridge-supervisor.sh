@@ -103,7 +103,9 @@ trap on_stop TERM INT
 # containers that were already running before the bridge started.
 if [ "$SRV" = "/data/local/tmp/xring-o3-host" ] && [ -x "$SELF_DIR/bridge-reconcile.sh" ]; then
     if [ -x "$SELF_DIR/bridge-event.sh" ] && command -v inotifyd >/dev/null 2>&1; then
-        inotifyd "$SELF_DIR/bridge-event.sh" /data/local/Droidspaces/Net:nd >/dev/null 2>&1 &
+        # bridge-event.sh runs bridge-reconcile.sh; keep the shared supervisor's
+        # own container out of the reconcile pass.
+        SKIP_CTR="$CTR" inotifyd "$SELF_DIR/bridge-event.sh" /data/local/Droidspaces/Net:nd >/dev/null 2>&1 &
         ALIAS_WATCH_PID=$!
     fi
     SKIP_CTR="$CTR" "$SELF_DIR/bridge-reconcile.sh" >/dev/null 2>&1 &

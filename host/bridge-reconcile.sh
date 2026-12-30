@@ -47,7 +47,7 @@ sock_live() {
 [ -f "$LOG" ] && [ "$(wc -c <"$LOG" 2>/dev/null || echo 0)" -gt 1048576 ] && : >"$LOG"
 
 # Copy the host payload into Containers/<name>/host and generate its host.env.
-# Existing directories are never overwritten: hand-tuned values stay.
+# host.env is never overwritten: hand-tuned values stay.
 provision_host() {
     _ctr=$1
     _rootfs=$2
@@ -71,6 +71,23 @@ provision_host() {
             "$TEMPLATE/host.env.example" >"$_host/.host.env.new" || return 1
         mv -f "$_host/.host.env.new" "$_host/host.env" || return 1
     fi
+    return 0
+}
+
+# Refresh scripts in an existing host directory without touching host.env.
+# Atomic rename means a running supervisor keeps its old inode until its next
+# restart, while newly started bridges immediately use the updated logic.
+refresh_host_scripts() {
+    _host=$1
+    [ -x "$TEMPLATE/start-bridge.sh" ] || return 1
+    mkdir -p "$_host" || return 1
+    for _f in start-bridge.sh stop-bridge.sh bridge-supervisor.sh \
+              bridge-reconcile.sh bridge-event.sh anland-link.sh verify-host.sh host.env.example; do
+        [ -f "$TEMPLATE/$_f" ] || continue
+        cp -f "$TEMPLATE/$_f" "$_host/.$_f.new" 2>/dev/null || continue
+        chmod 0755 "$_host/.$_f.new" 2>/dev/null || true
+        mv -f "$_host/.$_f.new" "$_host/$_f" 2>/dev/null || rm -f "$_host/.$_f.new"
+    done
     return 0
 }
 
@@ -119,6 +136,8 @@ for R in /data/local/Droidspaces/Containers/*/rootfs; do
                     continue
                 fi
             fi
+            # Existing dirs get updated scripts, not stale code forever.
+            refresh_host_scripts "$HOST" || true
             PID=$(cat "$HOST/server.pid" 2>/dev/null | tr -d '\r\n')
             if [ -n "${PID:-}" ] && [ -d "/proc/$PID" ] && sock_live "$R/opt/mb-sock/mali.sock"; then
                 late_restart "$CTR" "$R" "$HOST"
