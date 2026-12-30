@@ -20,7 +20,8 @@
 # Gold_Keyboardremaps' anland-profile request, which makes fn-remap re-grab
 # the keyboard (laggy input, Caps Lock OSD spam). Fall back to a live container.
 set -u
-DS=${DROIDSPACES_BIN:-/data/local/tmp/droidspaces}
+DS=${DROIDSPACES_BIN:-/data/local/Droidspaces/bin/droidspaces}
+[ -x "$DS" ] || DS=/data/local/tmp/droidspaces
 LOG=${WATCH_LOG:-/data/local/tmp/xring-o3-mali-watch.log}
 LATEST=/data/local/tmp/archniri-latest-display.sock
 STABLE=/data/local/tmp/archniri-display.sock

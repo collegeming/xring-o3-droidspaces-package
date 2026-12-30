@@ -77,7 +77,13 @@ export VKBRIDGE_MEM_MIN_AVAIL_MB VKBRIDGE_MAP_LIMIT VKBRIDGE_MEM_STATS
 
 stopping=0
 P=
+ALIAS_WATCH_PID=
 cleanup() {
+    if [ -n "${ALIAS_WATCH_PID:-}" ]; then
+        kill "$ALIAS_WATCH_PID" 2>/dev/null || true
+        wait "$ALIAS_WATCH_PID" 2>/dev/null || true
+        ALIAS_WATCH_PID=
+    fi
     rm -f "$MALI_SOCK" "$CONTROL_SOCK" 2>/dev/null || true
 }
 on_stop() {
@@ -90,6 +96,20 @@ on_stop() {
     exit 0
 }
 trap on_stop TERM INT
+
+# Keep every following container's stable Anland alias current while the
+# bridge runs. The per-container socket hash changes on every start; a
+# background refresh means the Anland entry works without manual
+# anland-link.sh calls for each container.
+if [ -x "$SELF_DIR/anland-link.sh" ]; then
+    (
+        while :; do
+            "$SELF_DIR/anland-link.sh" --all >/dev/null 2>&1 || true
+            sleep 2
+        done
+    ) &
+    ALIAS_WATCH_PID=$!
+fi
 
 restarts=0
 while [ "$stopping" = 0 ]; do

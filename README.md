@@ -170,7 +170,7 @@ flowchart LR
 
 - `bridge-reconcile.sh`：监听容器目录变化，为运行中的容器生成 host 目录（脚本、`vkbridge-server`、`host.env`），启动/停止 bridge，写入 `mali.sock`/`control.sock`/`budget.conf`。
 - 晚到恢复：`wait-for-bridge.sh` 超时后在容器 `/tmp/xring-o3-bridge-timeout` 留标记；bridge 就绪后 reconciler 重启 `desktop-session`，冷却 120 秒，避免循环。
-- `anland-link.sh`：把每个容器的随机 Anland socket 固化为 `/data/local/tmp/<ctr>-display.sock` 和 `archniri-latest-display.sock`；Anland consumer 通过 `am start ... --es socket_path ...` 切换上屏容器。
+- `anland-link.sh`：把每个容器的随机 Anland socket 固化为 `/data/local/tmp/<ctr>-display.sock` 和 `archniri-latest-display.sock`。Droidspaces 每次启动都会生成新的 `anland-<uuid>.sock`（socket 路径不写入 container.config）；`anland-link.sh --all` 会刷新所有运行容器的别名，`bridge-supervisor.sh` 在 bridge 存活期间每 2 秒自动执行一次，因此多容器各自的 Anland 入口可直接打开，无需手工逐个刷新。
 - KSU 模块 `mali-host`：打包 `vkbridge-server` 与宿主脚本，默认开机自启；`gold-keyboard` 模块保存 Gold 键盘的身份补丁与映射配置。
 
 **适用场景**：新容器首次启动；容器重建；bridge 崩溃或晚起；重启设备；切换上屏容器。
@@ -256,7 +256,7 @@ niri/Smithay、Mesa、MaliBridge 都按“上游源码 + patch”构建，不维
 | 从终端启动应用 | `zc-run <命令>` 或 `/usr/local/bin` 垫片 | 不经过 zc-run 时只有系统 ICD/默认 socket 兜底 |
 | 截图/贴图 | `mark-shot`；F1 区域截图，F3 贴剪贴板 | 依赖 `mark-shot-arch-bin` 与 layer-shell 插件 |
 | bridge 晚到 | 观察 `/tmp/xring-o3-bridge-timeout` 与 reconciler 日志 | 自动重启 desktop-session，冷却 120 秒 |
-| 切换上屏容器 | `anland-link.sh` + `am start com.anland.consumer...` | 同一时间只有一个容器上屏 |
+| 打开多个 Anland 桌面 | 各容器 Anland 入口 / `anland-link.sh --all` | 每个容器有独立 socket 和稳定别名，可同时打开；别名由 supervisor 自动刷新 |
 | 升级 Mali 栈 | 本仓库 bundle + builder 的 URL/sha256 | 版本目录并存，`current` 原子切换 |
 | 设备重启 | KSU 模块 + LKM + 容器 + bridge | root 是临时的，重启后需重新 root |
 

@@ -93,7 +93,58 @@ check_alias() {
     return 0
 }
 
+refresh_link() {
+    _link=$1
+    _target=$2
+    if [ -d "$_link" ]; then
+        log "跳过 $_link：解析为目录，拒绝替换。"
+        return 1
+    fi
+    if [ -e "$_link" ] && [ ! -L "$_link" ]; then
+        log "跳过 $_link：已存在且不是符号链接。"
+        return 1
+    fi
+    mkdir -p "$(dirname -- "$_link")" || return 1
+    _tmp=$_link.tmp.$$
+    ln -sfn "$_target" "$_tmp" || return 1
+    if ! mv -f "$_tmp" "$_link"; then
+        rm -f "$_tmp"
+        return 1
+    fi
+    return 0
+}
+
+# Refresh every running container's stable alias. Droidspaces creates a new
+# random anland-<uuid>.sock on every daemon start; the per-container alias must
+# therefore be updated after each container start, not only for host.env's CTR.
+refresh_all_aliases() {
+    _dir=$(dirname -- "$ANLAND_LINK")
+    _updated=0
+    for _asock in "$PIDS_DIR"/*.asock; do
+        [ -r "$_asock" ] || continue
+        _name=${_asock##*/}
+        _name=${_name%.asock}
+        case "$_name" in
+            ''|*[!A-Za-z0-9._-]*) continue ;;
+        esac
+        _candidate=$(tr -d '\r\n' < "$_asock" 2>/dev/null || true)
+        [ -n "$_candidate" ] && is_live_socket "$_candidate" || continue
+        _link="$_dir/$_name-display.sock"
+        if refresh_link "$_link" "$_candidate"; then
+            log "$_link -> $_candidate"
+            _updated=$((_updated + 1))
+        fi
+    done
+    [ "$_updated" -gt 0 ] || return 0
+    return 0
+}
+
 case "${1:-}" in
+    --all)
+        [ "$(id -u)" = 0 ] || die "需要 root；用 su -c '$0 --all' 运行。"
+        refresh_all_aliases
+        exit 0
+        ;;
     --check)
         [ "$(id -u)" = 0 ] || die "需要 root；用 su -c '$0 --check' 运行。"
         check_alias
@@ -101,7 +152,7 @@ case "${1:-}" in
         ;;
     -h|--help)
         cat <<EOF
-用法: $0 [--check|--help]
+用法: $0 [--all|--check|--help]
 
 默认行为：解析当前容器的真实 Anland socket，校验其处于 LISTEN 状态，
 然后原子替换稳定别名 $ANLAND_LINK，并打印目标路径。
@@ -109,6 +160,7 @@ case "${1:-}" in
 供 Anland app 内固定配置（迭代换容器后 app 设置无需修改）。
 
   --check   只校验现有别名（两个都查），不修改任何文件
+  --all     刷新所有运行容器的 /data/local/tmp/<ctr>-display.sock 别名
   --help    显示本帮助
 
 解析顺序：

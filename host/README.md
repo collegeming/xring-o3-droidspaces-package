@@ -24,7 +24,7 @@
 | `start-bridge.sh` | 手动启动 server 与 supervisor，打印 pid 和 socket 路径 | 主机 |
 | `stop-bridge.sh` | 停止 server、supervisor，删除 socket 与 pid 文件，保留日志 | 主机 |
 | `bridge-supervisor.sh` | 常驻父进程：写 `server.pid`、等 socket、置 `oom_score_adj=0` | 主机 |
-| `anland-link.sh` | 解析真实 Anland socket，校验活跃后原子替换稳定别名 | 主机 |
+| `anland-link.sh` | 解析真实 Anland socket，校验活跃后原子替换稳定别名；`--all` 刷新所有运行容器 | 主机 |
 | `verify-host.sh` | 只读 PASS/FAIL 检查 | 主机 |
 
 配置优先级：**环境变量 > `$SRV/host.env` > 内置默认值**。默认值：
@@ -103,6 +103,9 @@ adb shell su -c '/data/local/tmp/xring-o3-host/anland-link.sh'
 
 # 只校验，不修改
 adb shell su -c '/data/local/tmp/xring-o3-host/anland-link.sh --check'
+
+# 刷新所有运行容器的 /data/local/tmp/<ctr>-display.sock（bridge supervisor 也会每 2 秒自动执行）
+adb shell su -c '/data/local/tmp/xring-o3-host/anland-link.sh --all'
 ```
 
 解析顺序：
