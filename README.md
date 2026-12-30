@@ -170,7 +170,7 @@ flowchart LR
 
 - `bridge-reconcile.sh`：监听容器目录变化，为运行中的容器生成 host 目录（脚本、`vkbridge-server`、`host.env`），启动/停止 bridge，写入 `mali.sock`/`control.sock`/`budget.conf`。
 - 晚到恢复：`wait-for-bridge.sh` 超时后在容器 `/tmp/xring-o3-bridge-timeout` 留标记；bridge 就绪后 reconciler 重启 `desktop-session`，冷却 120 秒，避免循环。
-- `anland-link.sh`：把每个容器的随机 Anland socket 固化为 `/data/local/tmp/<ctr>-display.sock` 和 `archniri-latest-display.sock`。Droidspaces 每次启动都会生成新的 `anland-<uuid>.sock`（socket 路径不写入 container.config）；`anland-link.sh --all` 会刷新所有运行容器的别名，`bridge-supervisor.sh` 在 bridge 存活期间每 2 秒自动执行一次，因此多容器各自的 Anland 入口可直接打开，无需手工逐个刷新。
+- `anland-link.sh`：把每个容器的随机 Anland socket 固化为 `/data/local/tmp/<ctr>-display.sock` 和 `archniri-latest-display.sock`。Droidspaces 每次启动都会生成新的 `anland-<uuid>.sock`（socket 路径不写入 container.config）；`anland-link.sh --all` 可刷新所有运行容器的别名。共享 `bridge-supervisor.sh` 启动时执行一次 reconcile，并用 `inotifyd` 监听 `/data/local/Droidspaces/Net` 的 socket 新建/删除事件，事件驱动刷新所有容器别名与 per-container bridge，不进行周期性轮询。
 - KSU 模块 `mali-host`：打包 `vkbridge-server` 与宿主脚本，默认开机自启；`gold-keyboard` 模块保存 Gold 键盘的身份补丁与映射配置。
 
 **适用场景**：新容器首次启动；容器重建；bridge 崩溃或晚起；重启设备；切换上屏容器。

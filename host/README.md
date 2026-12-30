@@ -104,7 +104,7 @@ adb shell su -c '/data/local/tmp/xring-o3-host/anland-link.sh'
 # 只校验，不修改
 adb shell su -c '/data/local/tmp/xring-o3-host/anland-link.sh --check'
 
-# 刷新所有运行容器的 /data/local/tmp/<ctr>-display.sock（bridge supervisor 也会每 2 秒自动执行）
+# 手动刷新所有运行容器的 /data/local/tmp/<ctr>-display.sock；共享 bridge supervisor 通过 inotifyd 在容器 socket 变化时自动执行
 adb shell su -c '/data/local/tmp/xring-o3-host/anland-link.sh --all'
 ```
 

@@ -97,23 +97,16 @@ on_stop() {
 }
 trap on_stop TERM INT
 
-# Keep every following container's stable Anland alias current while the
-# bridge runs. The per-container socket hash changes on every start; a
-# background refresh means the Anland entry works without manual
-# anland-link.sh calls for each container.
-if [ -x "$SELF_DIR/anland-link.sh" ]; then
-    (
-        while :; do
-            "$SELF_DIR/anland-link.sh" --all >/dev/null 2>&1 || true
-            # Only the shared host supervisor reconciles peer containers.
-            # Per-container supervisors must not spawn bridges for each other.
-            if [ "$SRV" = "/data/local/tmp/xring-o3-host" ] && [ -x "$SELF_DIR/bridge-reconcile.sh" ]; then
-                SKIP_CTR="$CTR" "$SELF_DIR/bridge-reconcile.sh" >/dev/null 2>&1 || true
-            fi
-            sleep 2
-        done
-    ) &
-    ALIAS_WATCH_PID=$!
+# Only the shared host supervisor coordinates peer containers. Droidspaces
+# creates/removes anland-*.sock on container start/stop; inotifyd wakes us on
+# those events, so there is no periodic polling. One initial reconcile covers
+# containers that were already running before the bridge started.
+if [ "$SRV" = "/data/local/tmp/xring-o3-host" ] && [ -x "$SELF_DIR/bridge-reconcile.sh" ]; then
+    if [ -x "$SELF_DIR/bridge-event.sh" ] && command -v inotifyd >/dev/null 2>&1; then
+        inotifyd "$SELF_DIR/bridge-event.sh" /data/local/Droidspaces/Net:nd >/dev/null 2>&1 &
+        ALIAS_WATCH_PID=$!
+    fi
+    SKIP_CTR="$CTR" "$SELF_DIR/bridge-reconcile.sh" >/dev/null 2>&1 &
 fi
 
 restarts=0

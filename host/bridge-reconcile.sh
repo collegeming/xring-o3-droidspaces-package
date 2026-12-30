@@ -56,7 +56,7 @@ provision_host() {
     [ -x "$TEMPLATE/mbsrv/vkbridge-server" ] || return 1
     mkdir -p "$_host/mbsrv" || return 1
     for _f in start-bridge.sh stop-bridge.sh bridge-supervisor.sh \
-              bridge-reconcile.sh anland-link.sh verify-host.sh host.env.example; do
+              bridge-reconcile.sh bridge-event.sh anland-link.sh verify-host.sh host.env.example; do
         [ -f "$TEMPLATE/$_f" ] || return 1
         cp -f "$TEMPLATE/$_f" "$_host/$_f" || return 1
         chmod 0755 "$_host/$_f" 2>/dev/null || true
