@@ -300,7 +300,10 @@ if [ "$NO_SHIM" = 0 ]; then
             export GDK_BACKEND=wayland
             export MOZ_DRM_DEVICE="$ZC_DRM_DEVICE"
             INJECT="$INJECT,gecko-wayland" ;;
-        sdl|terminal) : ;;
+        sdl)
+            export SDL_VIDEODRIVER=wayland
+            INJECT="$INJECT,sdl-wayland" ;;
+        terminal) : ;;
         *) INJECT="$INJECT,unknown-class:$CLASS" ;;
     esac
 fi
