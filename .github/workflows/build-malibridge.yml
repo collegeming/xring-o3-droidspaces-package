@@ -119,8 +119,8 @@ jobs:
                 | tee stage/build-info/patch-applied.txt
               python3 -I patches/malibridge/malibridge-format-capacity-patch.py \
                 --verify-candidate malibridge
-              git -C malibridge apply --check patches/malibridge/0004-wayland-surface-event-pump.patch
-              git -C malibridge apply patches/malibridge/0004-wayland-surface-event-pump.patch
+              git -C malibridge apply --check "$GITHUB_WORKSPACE/patches/malibridge/0004-wayland-surface-event-pump.patch"
+              git -C malibridge apply "$GITHUB_WORKSPACE/patches/malibridge/0004-wayland-surface-event-pump.patch"
               ;;
             hook2)
               for patch in malibridge-format-capacity malibridge-wsi-lifecycle \
@@ -129,8 +129,8 @@ jobs:
                   | tee -a stage/build-info/patch-applied.txt
               done
               python3 -I patches/malibridge/malibridge-hook2-patch.py --verify-candidate malibridge
-              git -C malibridge apply --check patches/malibridge/0004-wayland-surface-event-pump-hook.patch
-              git -C malibridge apply patches/malibridge/0004-wayland-surface-event-pump-hook.patch
+              git -C malibridge apply --check "$GITHUB_WORKSPACE/patches/malibridge/0004-wayland-surface-event-pump-hook.patch"
+              git -C malibridge apply "$GITHUB_WORKSPACE/patches/malibridge/0004-wayland-surface-event-pump-hook.patch"
               ;;
             *)
               echo "::error::unknown variant: $VARIANT"
