@@ -35,7 +35,7 @@
 | `ROOTFS` | `/data/local/Droidspaces/Containers/archniri/rootfs` |
 | `SRV` | `/data/local/tmp/xring-o3-host` |
 | `ANLAND_LINK` | `/data/local/tmp/archniri-display.sock` |
-| `BUDGET_TOTAL_MB` / `BUDGET_PID_MB` / `BUDGET_FLOOR_MB` | `4096` / `2048` / `2048` |
+| `BUDGET_TOTAL_MB` / `BUDGET_PID_MB` / `BUDGET_FLOOR_MB` | `6144` / `3072` / `2048` |
 | `MAP_LIMIT` | `60000` |
 | `CONTROL_UIDS` | `1000` |
 
