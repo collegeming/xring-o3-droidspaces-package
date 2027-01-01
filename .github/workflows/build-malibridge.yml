@@ -119,6 +119,8 @@ jobs:
                 | tee stage/build-info/patch-applied.txt
               python3 -I patches/malibridge/malibridge-format-capacity-patch.py \
                 --verify-candidate malibridge
+              git -C malibridge apply --check patches/malibridge/0004-wayland-surface-event-pump.patch
+              git -C malibridge apply patches/malibridge/0004-wayland-surface-event-pump.patch
               ;;
             hook2)
               for patch in malibridge-format-capacity malibridge-wsi-lifecycle \
@@ -127,6 +129,8 @@ jobs:
                   | tee -a stage/build-info/patch-applied.txt
               done
               python3 -I patches/malibridge/malibridge-hook2-patch.py --verify-candidate malibridge
+              git -C malibridge apply --check patches/malibridge/0004-wayland-surface-event-pump-hook.patch
+              git -C malibridge apply patches/malibridge/0004-wayland-surface-event-pump-hook.patch
               ;;
             *)
               echo "::error::unknown variant: $VARIANT"
@@ -220,7 +224,9 @@ jobs:
              patches/malibridge/malibridge-wsi-lifecycle-patch.py \
              patches/malibridge/malibridge-wl-gone-patch.py \
              patches/malibridge/malibridge-hook2-patch.py \
-             patches/malibridge/malibridge-wl-gone-shim.c stage/build-info/
+             patches/malibridge/malibridge-wl-gone-shim.c \
+             patches/malibridge/0004-wayland-surface-event-pump.patch \
+             patches/malibridge/0004-wayland-surface-event-pump-hook.patch stage/build-info/
           printf '%s\n' "$VARIANT" > stage/build-info/variant.txt
           rm -f "malibridge-$VARIANT-aarch64.tar.zst" SHA256SUMS
           tar --zstd -cf "malibridge-$VARIANT-aarch64.tar.zst" -C stage .
