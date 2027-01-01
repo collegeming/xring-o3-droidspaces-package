@@ -275,6 +275,8 @@ if [ "$NO_SHIM" = 0 ]; then
             INJECT="$INJECT,gdk-wayland" ;;
         qt)
             export QT_QPA_PLATFORM=wayland
+            [ -z "${QT_WIDGETS_RHI:-}" ] && export QT_WIDGETS_RHI=1
+            [ -z "${QT_WIDGETS_RHI_BACKEND:-}" ] && export QT_WIDGETS_RHI_BACKEND=vulkan
             INJECT="$INJECT,qt-wayland" ;;
         gtk4)
             export GDK_BACKEND=wayland
